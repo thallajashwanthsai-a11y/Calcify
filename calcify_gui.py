@@ -8,9 +8,9 @@ import sqlite3
 import os
 
 
-# ==========================================
-# CALCIFY - GREEN PRO SCIENTIFIC EDITION
-# ==========================================
+# ==========================================================
+# CALCIFY - GREEN PRO SCIENTIFIC CALCULATOR
+# ==========================================================
 
 ctk.set_appearance_mode("dark")
 ctk.set_default_color_theme("green")
@@ -21,59 +21,42 @@ class Calcify:
     def __init__(self, root):
 
         self.root = root
-        self.root.title("Calcify | Green Pro")
-        self.root.geometry("850x760")
-        self.root.minsize(700, 650)
-        self.root.configure(fg_color="#0B1F16")
+        self.root.title("Calcify - Scientific Calculator")
+        self.root.geometry("1100x760")
+        self.root.minsize(760, 650)
 
         self.expression = ""
-        self.last_was_result = False
-        self.history = []
+        self.result = ""
+
         self.scientific_mode = False
+        self.light_mode = False
 
-        # Color palette
-        self.bg_color = "#0B1F16"
-        self.card_color = "#142C20"
-        self.display_color = "#193A2A"
-        self.number_color = "#234633"
-        self.number_hover = "#326548"
-        self.operator_color = "#28563C"
-        self.operator_hover = "#36744F"
-        self.accent_color = "#39E58C"
-        self.accent_hover = "#25C978"
-        self.danger_color = "#963E43"
-        self.danger_hover = "#B64C52"
-        self.text_color = "#F4FFF8"
-        self.secondary_text = "#A2C4AE"
+        self.history = []
+        self.current_layout = None
 
-        self.expression_var = tk.StringVar()
-        self.result_var = tk.StringVar(value="0")
-
-        self.setup_database()
-        self.create_ui()
-        self.load_history()
-        self.bind_keyboard()
-
-        self.root.protocol(
-            "WM_DELETE_WINDOW",
-            self.close_application
-        )
-
-    # ======================================
-    # DATABASE SETUP
-    # ======================================
-
-    def setup_database(self):
-
-        database_path = os.path.join(
+        self.db_path = os.path.join(
             os.path.dirname(os.path.abspath(__file__)),
             "calcify_history.db"
         )
 
-        self.connection = sqlite3.connect(database_path)
-        self.cursor = self.connection.cursor()
+        self.setup_database()
+        self.load_history()
+        self.set_colors()
 
-        self.cursor.execute("""
+        self.root.bind("<Key>", self.handle_keyboard)
+        self.root.bind("<Configure>", self.handle_resize)
+
+        self.build_ui()
+
+    # ======================================================
+    # DATABASE
+    # ======================================================
+
+    def setup_database(self):
+
+        connection = sqlite3.connect(self.db_path)
+
+        connection.execute("""
             CREATE TABLE IF NOT EXISTS calculation_history (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 expression TEXT NOT NULL,
@@ -82,257 +65,444 @@ class Calcify:
             )
         """)
 
-        self.connection.commit()
-
-    # ======================================
-    # LOAD HISTORY
-    # ======================================
+        connection.commit()
+        connection.close()
 
     def load_history(self):
 
-        self.cursor.execute("""
+        connection = sqlite3.connect(self.db_path)
+
+        rows = connection.execute("""
             SELECT expression, result
             FROM calculation_history
             ORDER BY id DESC
             LIMIT 100
-        """)
+        """).fetchall()
 
-        saved_entries = self.cursor.fetchall()
+        connection.close()
 
-        for expression, result in reversed(saved_entries):
+        self.history = [
+            {"expression": row[0], "result": row[1]}
+            for row in rows
+        ]
 
-            self.add_history(
-                expression,
-                result,
-                save_to_database=False
-            )
+    def save_history(self, expression, result):
 
-    # ======================================
-    # CLOSE APPLICATION
-    # ======================================
+        connection = sqlite3.connect(self.db_path)
 
-    def close_application(self):
+        connection.execute("""
+            INSERT INTO calculation_history
+            (expression, result)
+            VALUES (?, ?)
+        """, (expression, str(result)))
 
-        self.connection.close()
-        self.root.destroy()
+        connection.commit()
+        connection.close()
 
-    # ======================================
+    def clear_history(self):
+
+        connection = sqlite3.connect(self.db_path)
+
+        connection.execute(
+            "DELETE FROM calculation_history"
+        )
+
+        connection.commit()
+        connection.close()
+
+        self.history.clear()
+        self.refresh_history()
+
+    # ======================================================
+    # THEME COLORS
+    # ======================================================
+
+    def set_colors(self):
+
+        if self.light_mode:
+
+            self.bg_color = "#F2F5F3"
+            self.card_color = "#FFFFFF"
+            self.display_color = "#E7F0EA"
+
+            self.text_color = "#17251D"
+            self.secondary_text = "#65766B"
+
+            self.accent_color = "#16A765"
+            self.accent_hover = "#12834F"
+
+            self.operator_color = "#DCE9E0"
+            self.operator_hover = "#C9DCCF"
+
+            self.danger_color = "#FCE3E3"
+            self.danger_hover = "#F5CACA"
+
+            self.border_color = "#D5E1D8"
+
+        else:
+
+            self.bg_color = "#101713"
+            self.card_color = "#19231D"
+            self.display_color = "#202D25"
+
+            self.text_color = "#F1F7F2"
+            self.secondary_text = "#A0B2A5"
+
+            self.accent_color = "#20C878"
+            self.accent_hover = "#18A862"
+
+            self.operator_color = "#29382E"
+            self.operator_hover = "#364A3C"
+
+            self.danger_color = "#542B2B"
+            self.danger_hover = "#713737"
+
+            self.border_color = "#304137"
+
+    # ======================================================
     # MAIN USER INTERFACE
-    # ======================================
+    # ======================================================
 
-    def create_ui(self):
+    def build_ui(self):
 
-        main_frame = ctk.CTkFrame(
+        for widget in self.root.winfo_children():
+            widget.destroy()
+
+        self.current_layout = None
+
+        self.root.configure(
+            fg_color=self.bg_color
+        )
+
+        self.root.grid_columnconfigure(0, weight=1)
+        self.root.grid_rowconfigure(1, weight=1)
+
+        # HEADER
+
+        header = ctk.CTkFrame(
             self.root,
-            fg_color=self.bg_color,
-            corner_radius=0
-        )
-
-        main_frame.pack(
-            fill="both",
-            expand=True,
-            padx=18,
-            pady=18
-        )
-
-        main_frame.grid_columnconfigure(0, weight=1)
-        main_frame.grid_columnconfigure(1, weight=0)
-        main_frame.grid_rowconfigure(0, weight=1)
-
-        # Calculator panel
-        self.calculator_panel = ctk.CTkFrame(
-            main_frame,
             fg_color="transparent"
         )
 
-        self.calculator_panel.grid(
+        header.grid(
             row=0,
             column=0,
-            sticky="nsew",
-            padx=(0, 12)
+            sticky="ew",
+            padx=25,
+            pady=(20, 15)
         )
 
-        # History panel
-        self.history_panel = ctk.CTkFrame(
-            main_frame,
-            fg_color=self.card_color,
-            corner_radius=20,
-            width=260
+        header.grid_columnconfigure(0, weight=1)
+
+        title = ctk.CTkLabel(
+            header,
+            text="CALCIFY",
+            font=("Segoe UI", 30, "bold"),
+            text_color=self.accent_color
         )
 
-        self.history_panel.grid(
+        title.grid(
             row=0,
-            column=1,
-            sticky="nsew",
-            padx=(12, 0)
+            column=0,
+            sticky="w"
         )
 
-        self.history_panel.grid_propagate(False)
+        subtitle = ctk.CTkLabel(
+            header,
+            text="Smart Scientific Calculator",
+            font=("Segoe UI", 12),
+            text_color=self.secondary_text
+        )
 
-        self.create_calculator()
-        self.create_history_panel()
+        subtitle.grid(
+            row=1,
+            column=0,
+            sticky="w"
+        )
 
-    # ======================================
-    # CALCULATOR UI
-    # ======================================
+        # HEADER BUTTON CONTAINER
 
-    def create_calculator(self):
-
-        panel = self.calculator_panel
-
-        # Header
-        header = ctk.CTkFrame(
-            panel,
+        header_buttons = ctk.CTkFrame(
+            header,
             fg_color="transparent"
         )
 
-        header.pack(fill="x", pady=(5, 20))
+        header_buttons.grid(
+            row=0,
+            column=1,
+            rowspan=2,
+            sticky="e"
+        )
 
-        ctk.CTkLabel(
-            header,
-            text="CALCIFY",
-            font=("Segoe UI", 27, "bold"),
-            text_color=self.accent_color
-        ).pack(side="left")
+        # LIGHT / DARK BUTTON
 
-        # Mode switch button
-        self.mode_button = ctk.CTkButton(
-            header,
-            text="SCIENTIFIC MODE",
-            font=("Segoe UI", 11, "bold"),
+        self.theme_button = ctk.CTkButton(
+            header_buttons,
+            text="DARK MODE" if self.light_mode else "LIGHT MODE",
+            width=120,
+            height=36,
             fg_color=self.operator_color,
             hover_color=self.operator_hover,
             text_color=self.text_color,
-            corner_radius=10,
+            command=self.toggle_theme
+        )
+
+        self.theme_button.pack(
+            side="left",
+            padx=5
+        )
+
+        # SCIENTIFIC MODE BUTTON
+        # Positioned beside the theme button.
+
+        self.mode_button = ctk.CTkButton(
+            header_buttons,
+            text=(
+                "SCIENTIFIC ON"
+                if self.scientific_mode
+                else "SCIENTIFIC OFF"
+            ),
             width=145,
-            height=35,
-            command=self.toggle_scientific_mode
+            height=36,
+            fg_color=(
+                self.accent_color
+                if self.scientific_mode
+                else self.operator_color
+            ),
+            hover_color=(
+                self.accent_hover
+                if self.scientific_mode
+                else self.operator_hover
+            ),
+            text_color=(
+                "#082116"
+                if self.scientific_mode
+                else self.text_color
+            ),
+            command=self.toggle_scientific
         )
 
-        self.mode_button.pack(side="right", padx=5)
+        self.mode_button.pack(
+            side="left",
+            padx=5
+        )
 
-        # Display
+        # CONTENT FRAME
+
+        self.content_frame = ctk.CTkFrame(
+            self.root,
+            fg_color="transparent"
+        )
+
+        self.content_frame.grid(
+            row=1,
+            column=0,
+            sticky="nsew",
+            padx=20,
+            pady=(0, 20)
+        )
+
+        self.calculator_panel = ctk.CTkFrame(
+            self.content_frame,
+            fg_color=self.card_color,
+            corner_radius=18,
+            border_width=1,
+            border_color=self.border_color
+        )
+
+        self.history_panel = ctk.CTkFrame(
+            self.content_frame,
+            fg_color=self.card_color,
+            corner_radius=18,
+            border_width=1,
+            border_color=self.border_color
+        )
+
+        self.build_calculator()
+        self.build_history_panel()
+
+        self.root.after(
+            150,
+            self.update_responsive_layout
+        )
+
+    # ======================================================
+    # RESPONSIVE LAYOUT
+    # ======================================================
+
+    def handle_resize(self, event):
+
+        if event.widget == self.root:
+            self.update_responsive_layout()
+
+    def update_responsive_layout(self):
+
+        if not self.root.winfo_exists():
+            return
+
+        width = self.root.winfo_width()
+
+        if width <= 1:
+            return
+
+        new_layout = (
+            "desktop" if width >= 950 else "stacked"
+        )
+
+        if new_layout == self.current_layout:
+            return
+
+        self.current_layout = new_layout
+
+        self.calculator_panel.grid_forget()
+        self.history_panel.grid_forget()
+
+        if new_layout == "desktop":
+
+            # DESKTOP: SIDE BY SIDE
+
+            self.content_frame.grid_columnconfigure(
+                0, weight=3
+            )
+
+            self.content_frame.grid_columnconfigure(
+                1, weight=2
+            )
+
+            self.content_frame.grid_rowconfigure(
+                0, weight=1
+            )
+
+            self.content_frame.grid_rowconfigure(
+                1, weight=0
+            )
+
+            self.calculator_panel.grid(
+                row=0,
+                column=0,
+                sticky="nsew",
+                padx=(5, 10),
+                pady=5
+            )
+
+            self.history_panel.grid(
+                row=0,
+                column=1,
+                sticky="nsew",
+                padx=(10, 5),
+                pady=5
+            )
+
+        else:
+
+            # SMALLER WINDOW: STACKED
+
+            self.content_frame.grid_columnconfigure(
+                0, weight=1
+            )
+
+            self.content_frame.grid_columnconfigure(
+                1, weight=0
+            )
+
+            self.content_frame.grid_rowconfigure(
+                0, weight=3
+            )
+
+            self.content_frame.grid_rowconfigure(
+                1, weight=2
+            )
+
+            self.calculator_panel.grid(
+                row=0,
+                column=0,
+                sticky="nsew",
+                padx=5,
+                pady=5
+            )
+
+            self.history_panel.grid(
+                row=1,
+                column=0,
+                sticky="nsew",
+                padx=5,
+                pady=5
+            )
+
+    # ======================================================
+    # CALCULATOR INTERFACE
+    # ======================================================
+
+    def build_calculator(self):
+
+        self.calculator_panel.grid_columnconfigure(
+            0, weight=1
+        )
+
+        self.calculator_panel.grid_rowconfigure(
+            1, weight=1
+        )
+
+        # DISPLAY
+
         display_frame = ctk.CTkFrame(
-            panel,
+            self.calculator_panel,
             fg_color=self.display_color,
-            corner_radius=22,
-            height=145
+            corner_radius=14
         )
 
-        display_frame.pack(fill="x", pady=(0, 15))
-        display_frame.pack_propagate(False)
-
-        # DEG indicator
-        ctk.CTkLabel(
-            display_frame,
-            text="DEG",
-            font=("Segoe UI", 10, "bold"),
-            text_color=self.accent_color
-        ).place(
-            x=18,
-            y=12
+        display_frame.grid(
+            row=0,
+            column=0,
+            sticky="ew",
+            padx=18,
+            pady=(20, 15)
         )
 
-        ctk.CTkLabel(
+        self.expression_label = ctk.CTkLabel(
             display_frame,
-            textvariable=self.expression_var,
-            font=("Segoe UI", 16),
+            text=self.expression or "0",
+            font=("Segoe UI", 25),
             text_color=self.secondary_text,
             anchor="e"
-        ).pack(
-            fill="x",
-            padx=18,
-            pady=(20, 5)
         )
 
-        ctk.CTkLabel(
+        self.expression_label.pack(
+            fill="x",
+            padx=15,
+            pady=(15, 5)
+        )
+
+        self.result_label = ctk.CTkLabel(
             display_frame,
-            textvariable=self.result_var,
+            text=self.result,
             font=("Segoe UI", 34, "bold"),
             text_color=self.text_color,
             anchor="e"
-        ).pack(
+        )
+
+        self.result_label.pack(
             fill="x",
-            padx=18,
-            pady=5
+            padx=15,
+            pady=(0, 15)
         )
 
-        # Scientific buttons
-        self.scientific_frame = ctk.CTkFrame(
-            panel,
-            fg_color="transparent"
-        )
+        # KEYPAD
 
-        scientific_buttons = [
-            ["sin", "cos", "tan", "π"],
-            ["log", "ln", "e", "x³"],
-            ["∛x", "x!", "1/x", "√"]
-        ]
-
-        for col in range(4):
-
-            self.scientific_frame.grid_columnconfigure(
-                col,
-                weight=1,
-                uniform="scientific"
-            )
-
-        for row_index, row in enumerate(scientific_buttons):
-
-            self.scientific_frame.grid_rowconfigure(
-                row_index,
-                weight=1
-            )
-
-            for col_index, text in enumerate(row):
-
-                normal, hover, text_color = (
-                    self.get_button_colors(text)
-                )
-
-                button = ctk.CTkButton(
-                    self.scientific_frame,
-                    text=text,
-                    font=("Segoe UI", 14, "bold"),
-                    fg_color=normal,
-                    hover_color=hover,
-                    text_color=text_color,
-                    corner_radius=12,
-                    height=38,
-                    command=lambda value=text: (
-                        self.button_click(value)
-                    )
-                )
-
-                button.grid(
-                    row=row_index,
-                    column=col_index,
-                    padx=3,
-                    pady=3,
-                    sticky="nsew"
-                )
-
-        # Standard calculator buttons
         self.button_frame = ctk.CTkFrame(
-            panel,
+            self.calculator_panel,
             fg_color="transparent"
         )
 
-        self.button_frame.pack(
-            fill="both",
-            expand=True
+        self.button_frame.grid(
+            row=1,
+            column=0,
+            sticky="nsew",
+            padx=18,
+            pady=(0, 18)
         )
 
-        buttons = [
-            ["AC", "DEL", "(", ")"],
-            ["7", "8", "9", "÷"],
-            ["4", "5", "6", "×"],
-            ["1", "2", "3", "−"],
-            ["0", ".", "%", "+"],
-            ["√", "x²", "^", "="]
-        ]
-
-        for col in range(4):
+        for col in range(5):
 
             self.button_frame.grid_columnconfigure(
                 col,
@@ -340,567 +510,406 @@ class Calcify:
                 uniform="buttons"
             )
 
-        for row in range(6):
+        for row in range(7):
 
             self.button_frame.grid_rowconfigure(
                 row,
                 weight=1,
-                uniform="buttons"
+                uniform="button_rows"
             )
-
-        for row_index, row in enumerate(buttons):
-
-            for col_index, text in enumerate(row):
-
-                normal, hover, text_color = (
-                    self.get_button_colors(text)
-                )
-
-                button = ctk.CTkButton(
-                    self.button_frame,
-                    text=text,
-                    font=("Segoe UI", 18, "bold"),
-                    fg_color=normal,
-                    hover_color=hover,
-                    text_color=text_color,
-                    corner_radius=15,
-                    height=48,
-                    command=lambda value=text: (
-                        self.button_click(value)
-                    )
-                )
-
-                button.grid(
-                    row=row_index,
-                    column=col_index,
-                    padx=4,
-                    pady=4,
-                    sticky="nsew"
-                )
-
-        ctk.CTkLabel(
-            panel,
-            text="SIMPLE  •  SMART  •  POWERFUL",
-            font=("Segoe UI", 9, "bold"),
-            text_color=self.secondary_text
-        ).pack(pady=(8, 2))
-
-    # ======================================
-    # SCIENTIFIC MODE SWITCH
-    # ======================================
-
-    def toggle_scientific_mode(self):
-
-        self.scientific_mode = not self.scientific_mode
 
         if self.scientific_mode:
 
-            self.scientific_frame.pack(
-                fill="x",
-                pady=(0, 5),
-                before=self.button_frame
-            )
-
-            self.mode_button.configure(
-                text="STANDARD MODE",
-                fg_color=self.accent_color,
-                hover_color=self.accent_hover,
-                text_color="#082116"
-            )
+            buttons = [
+                ["sin", "cos", "tan", "log", "ln"],
+                ["π", "e", "√", "∛x", "x²"],
+                ["x³", "x!", "1/x", "^", "("],
+                [")", "AC", "DEL", "%", "÷"],
+                ["7", "8", "9", "×", "−"],
+                ["4", "5", "6", "+", "="],
+                ["1", "2", "3", "0", "."]
+            ]
 
         else:
 
-            self.scientific_frame.pack_forget()
+            buttons = [
+                ["AC", "DEL", "(", ")", "÷"],
+                ["7", "8", "9", "×", "−"],
+                ["4", "5", "6", "+", "%"],
+                ["1", "2", "3", "0", "."],
+                ["√", "x²", "^", "=", "π"]
+            ]
 
-            self.mode_button.configure(
-                text="SCIENTIFIC MODE",
-                fg_color=self.operator_color,
-                hover_color=self.operator_hover,
-                text_color=self.text_color
-            )
+        for row_index, row in enumerate(buttons):
 
-    # ======================================
-    # HISTORY PANEL
-    # ======================================
+            for col_index, value in enumerate(row):
 
-    def create_history_panel(self):
+                self.create_button(
+                    value,
+                    row_index,
+                    col_index
+                )
 
-        panel = self.history_panel
+    # ======================================================
+    # BUTTON CREATION
+    # ======================================================
 
-        heading = ctk.CTkFrame(
-            panel,
+    def create_button(self, value, row, column):
+
+        if value == "=":
+
+            fg = self.accent_color
+            hover = self.accent_hover
+            text_color = "#082116"
+
+        elif value == "AC":
+
+            fg = self.danger_color
+            hover = self.danger_hover
+            text_color = self.text_color
+
+        elif value in [
+            "÷", "×", "−", "+", "%", "DEL",
+            "^", "(", ")", "√", "∛x", "x²",
+            "x³", "x!", "1/x", "sin", "cos",
+            "tan", "log", "ln", "π", "e"
+        ]:
+
+            fg = self.operator_color
+            hover = self.operator_hover
+            text_color = self.text_color
+
+        else:
+
+            fg = self.display_color
+            hover = self.operator_hover
+            text_color = self.text_color
+
+        button = ctk.CTkButton(
+            self.button_frame,
+            text=value,
+            font=("Segoe UI", 17, "bold"),
+            fg_color=fg,
+            hover_color=hover,
+            text_color=text_color,
+            corner_radius=10,
+            command=lambda v=value: self.button_click(v)
+        )
+
+        button.grid(
+            row=row,
+            column=column,
+            sticky="nsew",
+            padx=4,
+            pady=4
+        )
+
+    # ======================================================
+    # HISTORY INTERFACE
+    # ======================================================
+
+    def build_history_panel(self):
+
+        header = ctk.CTkFrame(
+            self.history_panel,
             fg_color="transparent"
         )
 
-        heading.pack(
+        header.pack(
             fill="x",
-            padx=15,
-            pady=(22, 12)
+            padx=18,
+            pady=(20, 10)
         )
 
-        ctk.CTkLabel(
-            heading,
-            text="HISTORY",
-            font=("Segoe UI", 19, "bold"),
-            text_color=self.accent_color
-        ).pack(anchor="w")
+        title = ctk.CTkLabel(
+            header,
+            text="CALCULATION HISTORY",
+            font=("Segoe UI", 17, "bold"),
+            text_color=self.text_color
+        )
 
-        ctk.CTkLabel(
-            panel,
+        title.pack(anchor="w")
+
+        subtitle = ctk.CTkLabel(
+            header,
             text="Your previous calculations",
             font=("Segoe UI", 11),
             text_color=self.secondary_text
-        ).pack(
+        )
+
+        subtitle.pack(
             anchor="w",
-            padx=15,
-            pady=(0, 15)
+            pady=(3, 0)
         )
 
         self.history_container = ctk.CTkScrollableFrame(
-            panel,
+            self.history_panel,
             fg_color="transparent",
             scrollbar_button_color=self.operator_color,
-            scrollbar_button_hover_color=self.accent_color
+            scrollbar_button_hover_color=self.operator_hover
         )
 
         self.history_container.pack(
             fill="both",
             expand=True,
-            padx=8,
-            pady=5
+            padx=12,
+            pady=8
         )
 
-        self.empty_history_label = ctk.CTkLabel(
-            self.history_container,
-            text="No calculations yet.\n\nYour history will appear here.",
-            font=("Segoe UI", 12),
-            text_color=self.secondary_text,
-            justify="center"
-        )
-
-        self.empty_history_label.pack(
-            padx=10,
-            pady=30
-        )
-
-        ctk.CTkButton(
-            panel,
+        clear_button = ctk.CTkButton(
+            self.history_panel,
             text="CLEAR HISTORY",
-            font=("Segoe UI", 12, "bold"),
+            height=38,
             fg_color=self.danger_color,
             hover_color=self.danger_hover,
-            corner_radius=12,
-            height=42,
+            text_color=self.text_color,
             command=self.clear_history
-        ).pack(
+        )
+
+        clear_button.pack(
             fill="x",
-            padx=15,
-            pady=18
+            padx=18,
+            pady=(8, 18)
         )
 
-    # ======================================
-    # ADD CALCULATION TO HISTORY
-    # ======================================
+        self.refresh_history()
 
-    def add_history(
-        self,
-        expression,
-        result,
-        save_to_database=True
-    ):
-
-        self.empty_history_label.pack_forget()
-
-        display_expression = self.format_expression(
-            str(expression)
-        )
-
-        self.history.append({
-            "expression": display_expression,
-            "result": str(result)
-        })
-
-        if save_to_database:
-
-            self.cursor.execute("""
-                INSERT INTO calculation_history
-                (expression, result)
-                VALUES (?, ?)
-            """, (str(expression), str(result)))
-
-            self.connection.commit()
-
-        history_card = ctk.CTkFrame(
-            self.history_container,
-            fg_color=self.display_color,
-            corner_radius=12
-        )
-
-        history_card.pack(
-            fill="x",
-            padx=5,
-            pady=5
-        )
-
-        ctk.CTkLabel(
-            history_card,
-            text=display_expression,
-            font=("Segoe UI", 12),
-            text_color=self.secondary_text,
-            anchor="e",
-            justify="right",
-            wraplength=205
-        ).pack(
-            fill="x",
-            padx=10,
-            pady=(10, 3)
-        )
-
-        ctk.CTkLabel(
-            history_card,
-            text="= " + str(result),
-            font=("Segoe UI", 17, "bold"),
-            text_color=self.accent_color,
-            anchor="e",
-            justify="right",
-            wraplength=205
-        ).pack(
-            fill="x",
-            padx=10,
-            pady=(3, 10)
-        )
-
-    # ======================================
-    # CLEAR HISTORY
-    # ======================================
-
-    def clear_history(self):
-
-        self.cursor.execute(
-            "DELETE FROM calculation_history"
-        )
-
-        self.connection.commit()
-        self.history = []
+    def refresh_history(self):
 
         for widget in self.history_container.winfo_children():
             widget.destroy()
 
-        self.empty_history_label = ctk.CTkLabel(
-            self.history_container,
-            text="No calculations yet.\n\nYour history will appear here.",
-            font=("Segoe UI", 12),
-            text_color=self.secondary_text,
-            justify="center"
-        )
+        if not self.history:
 
-        self.empty_history_label.pack(
-            padx=10,
-            pady=30
-        )
-
-    # ======================================
-    # BUTTON COLORS
-    # ======================================
-
-    def get_button_colors(self, text):
-
-        if text == "=":
-
-            return (
-                self.accent_color,
-                self.accent_hover,
-                "#082116"
+            empty_label = ctk.CTkLabel(
+                self.history_container,
+                text="No calculations yet.\n\nYour history will appear here.",
+                font=("Segoe UI", 12),
+                text_color=self.secondary_text,
+                justify="center"
             )
 
-        if text == "AC":
-
-            return (
-                self.danger_color,
-                self.danger_hover,
-                self.text_color
+            empty_label.pack(
+                padx=10,
+                pady=30
             )
 
-        if text in [
-            "DEL", "(", ")", "+", "−", "×",
-            "÷", "%", "^", "√", "x²",
-            "sin", "cos", "tan", "log", "ln",
-            "π", "e", "x³", "∛x", "x!", "1/x"
-        ]:
+            return
 
-            return (
-                self.operator_color,
-                self.operator_hover,
-                self.text_color
+        for entry in self.history:
+
+            card = ctk.CTkFrame(
+                self.history_container,
+                fg_color=self.display_color,
+                corner_radius=10
             )
 
-        return (
-            self.number_color,
-            self.number_hover,
-            self.text_color
+            card.pack(
+                fill="x",
+                padx=3,
+                pady=5
+            )
+
+            expression_label = ctk.CTkLabel(
+                card,
+                text=entry["expression"],
+                font=("Segoe UI", 12),
+                text_color=self.secondary_text,
+                anchor="w"
+            )
+
+            expression_label.pack(
+                fill="x",
+                padx=12,
+                pady=(9, 2)
+            )
+
+            result_label = ctk.CTkLabel(
+                card,
+                text="= " + str(entry["result"]),
+                font=("Segoe UI", 16, "bold"),
+                text_color=self.accent_color,
+                anchor="w"
+            )
+
+            result_label.pack(
+                fill="x",
+                padx=12,
+                pady=(2, 9)
+            )
+
+            for widget in (
+                card,
+                expression_label,
+                result_label
+            ):
+
+                widget.bind(
+                    "<Button-1>",
+                    lambda event, e=entry["expression"]:
+                    self.reuse_history(e)
+                )
+
+    def reuse_history(self, expression):
+
+        self.expression = expression
+        self.result = ""
+
+        self.update_display()
+
+    # ======================================================
+    # THEME SWITCHING
+    # ======================================================
+
+    def toggle_theme(self):
+
+        self.light_mode = not self.light_mode
+
+        ctk.set_appearance_mode(
+            "light" if self.light_mode else "dark"
         )
 
-    # ======================================
+        self.set_colors()
+        self.build_ui()
+
+    # ======================================================
+    # SCIENTIFIC MODE
+    # ======================================================
+
+    def toggle_scientific(self):
+
+        self.scientific_mode = not self.scientific_mode
+
+        self.build_ui()
+
+    # ======================================================
     # BUTTON ACTIONS
-    # ======================================
+    # ======================================================
 
     def button_click(self, value):
 
         if value == "AC":
-            self.clear()
-            return
 
-        if value == "DEL":
-            self.delete()
-            return
+            self.expression = ""
+            self.result = ""
 
-        if value == "=":
+        elif value == "DEL":
+
+            self.expression = self.expression[:-1]
+            self.result = ""
+
+        elif value == "=":
+
             self.calculate()
             return
 
-        if value == "√":
-            self.apply_scientific_function("sqrt")
-            return
+        elif value == "π":
 
-        if value in [
-            "sin", "cos", "tan", "log",
-            "ln", "∛x", "x!"
+            self.expression += "pi"
+
+        elif value == "e":
+
+            self.expression += "e"
+
+        elif value == "÷":
+
+            self.expression += "/"
+
+        elif value == "×":
+
+            self.expression += "*"
+
+        elif value == "−":
+
+            self.expression += "-"
+
+        elif value == "^":
+
+            self.expression += "**"
+
+        elif value == "√":
+
+            self.expression += "sqrt("
+
+        elif value == "∛x":
+
+            self.expression += "cbrt("
+
+        elif value == "x²":
+
+            self.expression += "**2"
+
+        elif value == "x³":
+
+            self.expression += "**3"
+
+        elif value == "x!":
+
+            self.expression += "factorial("
+
+        elif value == "1/x":
+
+            self.expression += "1/("
+
+        elif value in [
+            "sin", "cos", "tan", "log", "ln"
         ]:
 
-            function_names = {
-                "∛x": "cbrt",
-                "x!": "factorial"
-            }
+            self.expression += value + "("
 
-            function = function_names.get(value, value)
+        else:
 
-            self.apply_scientific_function(function)
-            return
+            self.expression += value
 
-        if value == "x²":
-            self.apply_power(2)
-            return
-
-        if value == "x³":
-            self.apply_power(3)
-            return
-
-        if value == "1/x":
-            self.apply_reciprocal()
-            return
-
-        if value == "π":
-            self.insert_constant("pi")
-            return
-
-        if value == "e":
-            self.insert_constant("e")
-            return
-
-        if self.last_was_result:
-
-            if (
-                value.isdigit()
-                or value == "."
-                or value == "("
-                or value in ["π", "e"]
-            ):
-
-                self.expression = ""
-                self.result_var.set("0")
-
-            self.last_was_result = False
-
-        symbols = {
-            "×": "*",
-            "÷": "/",
-            "−": "-",
-            "^": "**"
-        }
-
-        self.expression += symbols.get(value, value)
-
+        self.result = ""
         self.update_display()
 
-    # ======================================
-    # SCIENTIFIC FUNCTIONS
-    # ======================================
+    # ======================================================
+    # SAFE MATHEMATICAL EVALUATOR
+    # ======================================================
 
-    def apply_scientific_function(self, function):
-
-        if not self.expression:
-            return
-
-        self.expression = (
-            f"{function}({self.expression})"
-        )
-
-        self.last_was_result = False
-        self.update_display()
-
-    def apply_power(self, power):
-
-        if not self.expression:
-            return
-
-        self.expression = (
-            f"({self.expression})**{power}"
-        )
-
-        self.last_was_result = False
-        self.update_display()
-
-    def apply_reciprocal(self):
-
-        if not self.expression:
-            return
-
-        self.expression = (
-            f"(1/({self.expression}))"
-        )
-
-        self.last_was_result = False
-        self.update_display()
-
-    def insert_constant(self, constant):
-
-        if self.last_was_result:
-
-            self.expression = ""
-            self.result_var.set("0")
-
-        self.last_was_result = False
-
-        self.expression += constant
-        self.update_display()
-
-    # ======================================
-    # CLEAR DISPLAY
-    # ======================================
-
-    def clear(self):
-
-        self.expression = ""
-        self.expression_var.set("")
-        self.result_var.set("0")
-        self.last_was_result = False
-
-    # ======================================
-    # DELETE LAST CHARACTER
-    # ======================================
-
-    def delete(self):
-
-        if self.last_was_result:
-            self.clear()
-            return
-
-        self.expression = self.expression[:-1]
-
-        self.update_display()
-
-        if not self.expression:
-            self.result_var.set("0")
-
-    # ======================================
-    # FORMAT EXPRESSION
-    # ======================================
-
-    def format_expression(self, expression):
-
-        return (
-            expression
-            .replace("**", "^")
-            .replace("*", "×")
-            .replace("/", "÷")
-            .replace("-", "−")
-        )
-
-    # ======================================
-    # UPDATE DISPLAY
-    # ======================================
-
-    def update_display(self):
-
-        self.expression_var.set(
-            self.format_expression(self.expression)
-        )
-
-    # ======================================
-    # FORMAT RESULT
-    # ======================================
-
-    def format_result(self, result):
-
-        if isinstance(result, float):
-
-            if not math.isfinite(result):
-                return "Invalid result"
-
-            # Avoid tiny floating-point errors
-            if abs(result) < 1e-12:
-                return "0"
-
-            if abs(result) >= 1e12 or abs(result) < 1e-10:
-                return f"{result:.8e}"
-
-            formatted = f"{result:.10f}"
-
-            return formatted.rstrip("0").rstrip(".")
-
-        return str(result)
-
-    # ======================================
-    # SAFE EXPRESSION EVALUATOR
-    # ======================================
-
-    def safe_calculate(self, expression):
+    def safe_evaluate(self, expression):
 
         allowed_operators = {
             ast.Add: operator.add,
             ast.Sub: operator.sub,
             ast.Mult: operator.mul,
             ast.Div: operator.truediv,
+            ast.Pow: operator.pow,
             ast.Mod: operator.mod,
-            ast.Pow: operator.pow
+            ast.USub: operator.neg,
+            ast.UAdd: operator.pos
         }
 
-        scientific_functions = {
+        allowed_functions = {
             "sqrt": math.sqrt,
+            "cbrt": lambda x: math.copysign(
+                abs(x) ** (1 / 3), x
+            ),
             "sin": lambda x: math.sin(math.radians(x)),
             "cos": lambda x: math.cos(math.radians(x)),
             "tan": lambda x: math.tan(math.radians(x)),
             "log": math.log10,
             "ln": math.log,
-            "cbrt": lambda x: math.copysign(
-                abs(x) ** (1 / 3), x
-            ),
             "factorial": math.factorial
+        }
+
+        allowed_names = {
+            "pi": math.pi,
+            "e": math.e
         }
 
         def evaluate(node):
 
-            if isinstance(node, ast.Expression):
-                return evaluate(node.body)
+            if isinstance(node, ast.Constant):
 
-            elif isinstance(node, ast.Constant):
+                if (
+                    isinstance(node.value, (int, float))
+                    and not isinstance(node.value, bool)
+                ):
+                    return node.value
 
-                if type(node.value) not in (int, float):
-                    raise ValueError("Invalid number")
-
-                return node.value
-
-            elif isinstance(node, ast.Name):
-
-                constants = {
-                    "pi": math.pi,
-                    "e": math.e
-                }
-
-                if node.id not in constants:
-                    raise ValueError("Invalid constant")
-
-                return constants[node.id]
+                raise ValueError("Invalid value")
 
             elif isinstance(node, ast.BinOp):
 
@@ -912,206 +921,213 @@ class Calcify:
                 left = evaluate(node.left)
                 right = evaluate(node.right)
 
-                if operator_type == ast.Pow:
-
-                    if abs(right) > 1000:
-                        raise ValueError("Exponent too large")
-
-                    if abs(left) > 1e100:
-                        raise ValueError("Number too large")
+                if operator_type == ast.Pow and abs(right) > 1000:
+                    raise ValueError("Exponent too large")
 
                 result = allowed_operators[operator_type](
-                    left,
-                    right
+                    left, right
                 )
 
-                return self.check_result(result)
+                if isinstance(result, complex):
+                    raise ValueError(
+                        "Complex results are not supported"
+                    )
+
+                if isinstance(result, (int, float)):
+                    if not math.isfinite(result):
+                        raise ValueError("Result is too large")
+
+                return result
 
             elif isinstance(node, ast.UnaryOp):
 
-                value = evaluate(node.operand)
+                operator_type = type(node.op)
 
-                if isinstance(node.op, ast.UAdd):
-                    return value
+                if operator_type not in allowed_operators:
+                    raise ValueError("Invalid unary operator")
 
-                if isinstance(node.op, ast.USub):
-                    return -value
+                return allowed_operators[operator_type](
+                    evaluate(node.operand)
+                )
 
-                raise ValueError("Invalid operation")
+            elif isinstance(node, ast.Name):
+
+                if node.id not in allowed_names:
+                    raise ValueError("Unknown constant")
+
+                return allowed_names[node.id]
 
             elif isinstance(node, ast.Call):
 
-                if (
-                    isinstance(node.func, ast.Name)
-                    and node.func.id in scientific_functions
-                    and len(node.args) == 1
-                    and not node.keywords
-                ):
+                if not isinstance(node.func, ast.Name):
+                    raise ValueError("Invalid function")
 
-                    function_name = node.func.id
-                    value = evaluate(node.args[0])
+                function_name = node.func.id
 
-                    if function_name == "sqrt" and value < 0:
-                        raise ValueError("Negative square root")
+                if function_name not in allowed_functions:
+                    raise ValueError("Unknown function")
 
-                    if function_name in ["log", "ln"] and value <= 0:
-                        raise ValueError("Logarithm domain error")
+                if len(node.args) != 1 or node.keywords:
+                    raise ValueError("Invalid function arguments")
 
-                    if function_name == "factorial":
+                argument = evaluate(node.args[0])
 
-                        if (
-                            not isinstance(value, (int, float))
-                            or not math.isfinite(value)
-                            or not float(value).is_integer()
-                            or value < 0
-                        ):
-                            raise ValueError(
-                                "Factorial needs a non-negative integer"
-                            )
+                if function_name == "factorial":
 
-                        if value > 170:
-                            raise ValueError("Factorial too large")
+                    if not isinstance(argument, int) or argument < 0:
+                        raise ValueError(
+                            "Factorial requires a non-negative integer"
+                        )
 
-                    result = scientific_functions[function_name](
-                        value
-                    )
+                    if argument > 170:
+                        raise ValueError("Number too large")
 
-                    return self.check_result(result)
-
-                raise ValueError("Invalid function")
+                return allowed_functions[function_name](argument)
 
             else:
+
                 raise ValueError("Invalid expression")
 
         tree = ast.parse(expression, mode="eval")
 
-        return evaluate(tree)
+        return evaluate(tree.body)
 
-    # ======================================
-    # CHECK RESULT
-    # ======================================
-
-    def check_result(self, result):
-
-        if isinstance(result, complex):
-            raise ValueError("Complex numbers not supported")
-
-        if isinstance(result, int) and result.bit_length() > 1024:
-            raise ValueError("Number too large")
-
-        if isinstance(result, float) and not math.isfinite(result):
-            raise ValueError("Invalid result")
-
-        return result
-
-    # ======================================
+    # ======================================================
     # CALCULATION
-    # ======================================
+    # ======================================================
 
     def calculate(self):
 
-        if not self.expression:
+        if not self.expression.strip():
+
+            self.result = "Enter an expression"
+            self.update_display()
             return
 
         try:
 
-            original_expression = self.expression
+            expression_to_calculate = self.expression
 
-            result = self.safe_calculate(
-                original_expression
+            result = self.safe_evaluate(
+                expression_to_calculate
             )
 
-            if isinstance(result, float) and result.is_integer():
-                result = int(result)
+            if isinstance(result, float):
 
-            formatted_result = self.format_result(result)
+                if result.is_integer():
+                    result = int(result)
+                else:
+                    result = round(result, 10)
 
-            self.result_var.set(formatted_result)
+            self.result = str(result)
 
-            self.add_history(
-                original_expression,
-                formatted_result
+            self.save_history(
+                expression_to_calculate,
+                self.result
             )
 
-            self.last_was_result = True
+            self.history.insert(
+                0,
+                {
+                    "expression": expression_to_calculate,
+                    "result": self.result
+                }
+            )
+
+            self.history = self.history[:100]
+
+            self.refresh_history()
+            self.update_display()
 
         except ZeroDivisionError:
 
-            self.result_var.set("Cannot divide by zero")
-            self.last_was_result = True
+            self.result = "Cannot divide by zero"
+            self.update_display()
 
-        except (
-            ValueError,
-            SyntaxError,
-            TypeError,
-            OverflowError
-        ):
+        except SyntaxError:
 
-            self.result_var.set("Invalid expression")
-            self.last_was_result = True
+            self.result = "Invalid expression"
+            self.update_display()
 
-        except sqlite3.Error:
+        except ValueError as error:
 
-            self.result_var.set("History database error")
-            self.last_was_result = True
+            self.result = str(error)
+            self.update_display()
+
+        except OverflowError:
+
+            self.result = "Number too large"
+            self.update_display()
 
         except Exception:
 
-            self.result_var.set("Calculation error")
-            self.last_was_result = True
+            self.result = "Invalid calculation"
+            self.update_display()
 
-    # ======================================
+    # ======================================================
+    # DISPLAY UPDATE
+    # ======================================================
+
+    def update_display(self):
+
+        if hasattr(self, "expression_label"):
+
+            self.expression_label.configure(
+                text=self.expression or "0"
+            )
+
+        if hasattr(self, "result_label"):
+
+            self.result_label.configure(
+                text=self.result
+            )
+
+    # ======================================================
     # KEYBOARD SUPPORT
-    # ======================================
-
-    def bind_keyboard(self):
-
-        self.root.bind(
-            "<Return>",
-            lambda event: self.calculate()
-        )
-
-        self.root.bind(
-            "<KP_Enter>",
-            lambda event: self.calculate()
-        )
-
-        self.root.bind(
-            "<BackSpace>",
-            lambda event: self.delete()
-        )
-
-        self.root.bind(
-            "<Escape>",
-            lambda event: self.clear()
-        )
-
-        self.root.bind(
-            "<Key>",
-            self.handle_keyboard
-        )
+    # ======================================================
 
     def handle_keyboard(self, event):
 
-        key = event.char
+        char = event.char
 
-        allowed_keys = "0123456789.+-%()*/^"
+        if char and char in "0123456789.+-%()*/":
 
-        if key in allowed_keys:
-            self.button_click(key)
+            self.expression += char
+            self.result = ""
 
-        elif key == "=":
+        elif char == "-":
+
+            self.expression += "-"
+            self.result = ""
+
+        elif event.keysym == "Return":
+
             self.calculate()
+            return
+
+        elif event.keysym == "BackSpace":
+
+            self.expression = self.expression[:-1]
+            self.result = ""
+
+        elif event.keysym == "Escape":
+
+            self.expression = ""
+            self.result = ""
+
+        else:
+
+            return
+
+        self.update_display()
 
 
-# ==========================================
-# START CALCIFY
-# ==========================================
+# ==========================================================
+# APPLICATION START
+# ==========================================================
 
 if __name__ == "__main__":
 
     root = ctk.CTk()
-
     app = Calcify(root)
-
     root.mainloop()
