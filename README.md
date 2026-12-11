@@ -1,6 +1,21 @@
 # 💚 Calcify – Smart Scientific Calculator
 
-A modern, feature-rich desktop calculator application built using **Python and CustomTkinter**. Calcify combines standard arithmetic operations, advanced scientific calculations, a modern graphical interface, and SQLite-powered calculation history in one application.
+A modern, feature-rich desktop scientific calculator built using **Python and CustomTkinter**.
+
+Calcify combines standard arithmetic operations, advanced scientific calculations, a modern graphical interface, and SQLite-powered calculation history in one application.
+
+## 📸 Application Preview
+
+### 🌙 Dark Mode
+![Calcify Dark Mode](screenshots/dark-mode.png)
+
+### ☀️ Light Mode
+![Calcify Light Mode](screenshots/light-mode.png)
+
+### 🔬 Scientific Mode
+![Calcify Scientific Mode](screenshots/scientific-mode.png)
+
+---
 
 ## 📌 Project Overview
 
@@ -8,19 +23,19 @@ Calcify is a desktop calculator designed to make everyday and scientific calcula
 
 It features a modern green-themed interface, light and dark appearance modes, interactive calculator buttons, keyboard input support, and persistent calculation history.
 
-The project demonstrates practical implementation of Python programming, object-oriented development, GUI design, database integration, and safe mathematical expression evaluation.
+This project demonstrates practical implementation of Python programming, object-oriented development, GUI design, database integration, and safe mathematical expression evaluation.
 
 ## ✨ Key Features
 
 ### 1. Standard Calculator
-- Addition, subtraction, multiplication and division.
+- Addition, subtraction, multiplication, and division.
 - Modulo operations.
 - Parentheses and mathematical expressions.
 - Square and power operations.
 - Square root calculations.
 
 ### 2. Scientific Calculator
-- Sine (sin), cosine (cos) and tangent (tan).
+- Sine (sin), cosine (cos), and tangent (tan).
 - Logarithm (log) and natural logarithm (ln).
 - Square root and cube root.
 - Factorial calculations.
@@ -44,7 +59,7 @@ The project demonstrates practical implementation of Python programming, object-
 
 ### 5. Additional Capabilities
 - Keyboard input support.
-- Safe mathematical expression evaluation using Python AST.
+- Controlled mathematical expression evaluation using Python AST.
 - Input validation and error handling.
 - Improved numerical result formatting.
 
@@ -64,14 +79,23 @@ The project demonstrates practical implementation of Python programming, object-
 ## 📂 Project Structure
 
 ```text
-Calcify/
+caluculator project/
 │
 ├── calcify_gui.py
 ├── calcify_backup.py
 ├── calculator.py
 ├── Calcify.spec
 ├── requirements.txt
+├── calcify_history.db
 ├── README.md
+├── .gitignore
+│
+├── screenshots/
+│   ├── dark-mode.png
+│   ├── light-mode.png
+│   └── scientific-mode.png
+│
+├── build/
 │
 └── dist/
     └── Calcify.exe
@@ -82,6 +106,7 @@ Calcify/
 ### Prerequisites
 - Python 3.10 or higher.
 - pip package manager.
+- Windows operating system.
 
 ### Step 1: Clone the Repository
 
@@ -109,14 +134,17 @@ python calcify_gui.py
 
 The Calcify desktop application will launch.
 
-## 🖥️ Running the Windows Application
+## 🖥️ Windows Executable
 
-Calcify also provides a standalone Windows executable.
+Calcify is also packaged as a standalone Windows application using PyInstaller.
 
-1. Open the GitHub repository.
-2. Navigate to the Releases section when a release is available.
-3. Download `Calcify.exe`.
-4. Run the downloaded application.
+**Executable location:**
+
+```text
+dist/Calcify.exe
+```
+
+Download the executable from the repository or its GitHub Releases page when available.
 
 A separate Python installation is not required to run a properly packaged standalone executable.
 
@@ -175,20 +203,12 @@ This project demonstrates practical knowledge of:
 
 ## 📜 License
 
-This project is developed for educational and personal development purposes. An open-source license can be added when the project is officially published.
+This project is developed for educational and personal development purposes.
+
+An open-source license can be added when the project is officially published.
 
 ---
 
 ⭐ If you find Calcify interesting, consider giving the repository a star!
 
 **Built with 💚 using Python.**
-## 📸 Application Screenshots
-
-### 🌙 Dark Mode
-![Calcify Dark Mode](screenshots/dark-mode.png)
-
-### ☀️ Light Mode
-![Calcify Light Mode](screenshots/light-mode.png)
-
-### 🔬 Scientific Mode
-![Calcify Scientific Mode](screenshots/scientific-mode.png)
